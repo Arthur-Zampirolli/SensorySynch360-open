@@ -3,6 +3,9 @@ version: '3'
 networks:
   my-network:
 
+volumes:
+  hf-cache:
+
 services:
   editor:
     build:
@@ -97,6 +100,7 @@ services:
       network: host
     volumes:
       - ./pipeline/inference/modules:/app
+      - hf-cache:/root/.cache/huggingface  # cache do modelo CLIP entre rebuilds
     depends_on:
       - rabbitmq
       - redis
@@ -107,6 +111,16 @@ services:
       - .env
     environment:
       - PYTHONUNBUFFERED=1
+      # auto: usa a GPU se houver VRAM livre >= SCENE_MIN_FREE_VRAM_MB, senão CPU.
+      # Use SCENE_DEVICE=cpu no .env para deixar a VRAM toda para o LLM (ex.: Qwen 7B).
+      - SCENE_DEVICE=${SCENE_DEVICE:-auto}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ['0']
+              capabilities: [gpu]
   sun-module:
     build:
       context: ./pipeline/inference/modules

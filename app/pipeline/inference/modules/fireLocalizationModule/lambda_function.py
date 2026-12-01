@@ -11,15 +11,14 @@ sys.path.append(parent_dir)
 
 from cubicObj_utils import *
 from BaseRecognitionModule import BaseRecognitionModule
+from yolo_backend import DarknetDetector  # GPU (PyTorch) se disponível, senão OpenCV DNN
 
 class FireLocalizationModule(BaseRecognitionModule):
     def __init__(self, module_name, media_input_type, depends_on=[]):
         super().__init__(module_name, media_input_type, depends_on=[])
         ##Fire detection 
         self.fire_classes = open('./fireLocalizationModule/fire/fire.names').read().strip().split('\n')
-        #self.fire_net = cv.dnn.readNetFromDarknet('./fireLocalizationModule/fire/yolov4-fire.cfg', './fireLocalizationModule/fire/yolov4-fire_best.weights')
-        self.fire_net = cv.dnn.readNetFromDarknet('./fireLocalizationModule/fire/yolov4-fire.cfg', './fireLocalizationModule/fire/yolov4-fire_FINAL.weights')
-        self.fire_ln = self.fire_net.getUnconnectedOutLayersNames()
+        self.fire_net = DarknetDetector('./fireLocalizationModule/fire/yolov4-fire.cfg', './fireLocalizationModule/fire/yolov4-fire_best.weights')
     
     def pre_process(self, mediaList):
         return mediaList
@@ -31,12 +30,12 @@ class FireLocalizationModule(BaseRecognitionModule):
         total_frames = len(mediaList)
         outputLabels = {}
         # Process each frame
-        for second, frame in mediaList.items():
+        for frame_idx, (second, frame) in enumerate(mediaList.items()):
             second = int(second)
             outputLabels[second] = []
             print("starting second",second)
 
-            self.send_partial_result((second/total_frames)*100)
+            self.send_partial_result((frame_idx/total_frames)*100)
 
             frame_bytes = base64.b64decode(frame) #TODO Use Blob as input instead
             image_array = np.frombuffer(frame_bytes, dtype=np.uint8)
@@ -63,13 +62,7 @@ class FireLocalizationModule(BaseRecognitionModule):
             all_faces = list(cubicFaces.values())
             # Concatenate middle cubic faces horizontally into a strip image
             img = np.concatenate(all_faces, axis=1)
-            blob = cv.dnn.blobFromImage(img, 1/255.0, swapRB=True, crop=False)
-            # DEBUG! 
-            
-            # Define a function for fire detection
-
-            self.fire_net.setInput(blob)
-            fire_outputs = self.fire_net.forward(self.fire_ln)
+            fire_outputs = self.fire_net.forward(img)
             fboxes, fconfidences, fclassIDs = get_bbox_from_output(fire_outputs, img)
             findices = cv.dnn.NMSBoxes(fboxes, fconfidences, 0.1, 0.4)
             

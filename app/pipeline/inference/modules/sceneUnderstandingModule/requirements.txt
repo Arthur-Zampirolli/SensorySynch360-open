@@ -1,6 +1,8 @@
-clarifai_grpc==8.8.0
+# torch NÃO está aqui: vem da imagem base (Dockerfile, CUDA) ou é instalado
+# CPU-only no Dockerfile.prod. Para rodar fora do Docker instale um torch>=2.1.
 pika==1.3.2
-numpy==1.22.4
 python-decouple==3.8
 boto3==1.26.118
 requests==2.31.0
+Pillow>=10.0
+transformers==4.44.2

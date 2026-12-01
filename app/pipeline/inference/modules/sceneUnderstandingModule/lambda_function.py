@@ -1,86 +1,69 @@
-import base64
-from decouple import config
-import sys,os
-from clarifai_grpc.channel.clarifai_channel import ClarifaiChannel
-from clarifai_grpc.grpc.api import service_pb2_grpc
+import os
+import sys
+import time
 
-from clarifai_grpc.grpc.api import service_pb2, resources_pb2
-from clarifai_grpc.grpc.api.status import status_code_pb2
+from decouple import config
 
 # Get the current directory of the script
 current_dir = os.path.dirname(os.path.abspath(__file__))
 # Add the parent directory to sys.path to enable relative imports
 parent_dir = os.path.dirname(current_dir)
 sys.path.append(parent_dir)
+sys.path.append(current_dir)
 
 from BaseRecognitionModule import BaseRecognitionModule
+from scene_clip import ClipSceneTagger, decode_b64_image
 
 
-class SeceneUnderstandingModule(BaseRecognitionModule):
+class SceneUnderstandingModule(BaseRecognitionModule):
+    """Tagging de cena local (CLIP zero-shot). Mantém o contrato do antigo módulo Clarifai:
+    recebe {"<segundo>": "<jpg base64>"} e retorna {segundo: ["label", ...]}."""
+
     def __init__(self, module_name, media_input_type, depends_on=[]):
+        # Carrega o modelo antes de registrar o módulo, para só aceitar jobs quando pronto.
+        self.tagger = ClipSceneTagger()
+        self.frames_per_step = max(1, config("SCENE_FRAMES_PER_STEP", default=8, cast=int))
         super().__init__(module_name, media_input_type, depends_on=[])
-        AuthKey = config('CLARIFAI_AUTH')
-        # This is how you authenticate.
-        self.metadata = (('authorization', 'Key ' + AuthKey),)
-
 
     def pre_process(self, mediaList):
         return mediaList
-    
-    def inference(self,mediaList):
-        print("running Scene Understanding  module")
 
-        total_frames = len(mediaList)
+    def inference(self, mediaList):
+        print(f"running Scene Understanding module (device={self.tagger.device})")
+        items = sorted(((int(s), f) for s, f in mediaList.items()), key=lambda x: x[0])
+        total = len(items) or 1
         outputLabels = {}
-        # Process each frame
-        for second, frame in mediaList.items():
-            second = int(second)
-            outputLabels[second] = []
-            print("starting second",second)
+        t_job = time.time()
 
-            self.send_partial_result((second/total_frames)*100)
-            # frame is base64 already!+
-            binary_data = base64.b64decode(frame)
-            file_bytes = binary_data
+        try:
+            for start in range(0, len(items), self.frames_per_step):
+                chunk = items[start:start + self.frames_per_step]
+                t0 = time.time()
+                images = [decode_b64_image(frame) for _, frame in chunk]
+                labels = self.tagger.tag_images(images)
+                for (second, _), lbls in zip(chunk, labels):
+                    outputLabels[second] = lbls
+                dt = (time.time() - t0) * 1000 / len(chunk)
+                print(f"seconds {chunk[0][0]}-{chunk[-1][0]}: {dt:.0f}ms/frame "
+                      f"({self.tagger.device}) -> {labels[-1]}")
+                # status '100' é reservado para a resposta final (BaseRecognitionModule)
+                self.send_partial_result(min(99, round((start + len(chunk)) / total * 100)))
+        finally:
+            self.tagger.release_cache()
 
-                
-            ## INFERENCE   
-            stub = service_pb2_grpc.V2Stub(ClarifaiChannel.get_grpc_channel())     
-            post_model_outputs_response = stub.PostModelOutputs(
-                service_pb2.PostModelOutputsRequest(
-                    model_id='aaa03c23b3724a16a56b629203edc62c',
-                    inputs=[
-                        resources_pb2.Input(
-                            data=resources_pb2.Data(
-                                image=resources_pb2.Image(
-                                    base64=file_bytes
-                                )
-                            )
-                        )
-                    ]
-                ),
-                metadata=self.metadata
-            )
-            print(f"DEBUG: Resposta completa do erro: {post_model_outputs_response.status}")
-            if post_model_outputs_response.status.code != status_code_pb2.SUCCESS:
-                raise Exception("Post model outputs failed, status: " + post_model_outputs_response.status.description)
-                
-            # Since we have one input, one output will exist here.
-            output = post_model_outputs_response.outputs[0]
-
-            for concept in output.data.concepts:
-                newItem = concept.name
-                outputLabels[second].append(newItem)
-
-            print("understanding output",outputLabels)
+        print(f"scene understanding finished: {len(items)} frames in {time.time() - t_job:.1f}s")
         return outputLabels
+
+
 def handler(event, context):
     module_name = "sceneUnderstanding"
     media_input_type = "equirectangular"
-    module = SeceneUnderstandingModule(module_name, media_input_type)
+    module = SceneUnderstandingModule(module_name, media_input_type)
     module.consume_once(event)
+
+
 if __name__ == "__main__":
     module_name = "sceneUnderstanding"
     media_input_type = "equirectangular"
-    module = SeceneUnderstandingModule(module_name, media_input_type)
+    module = SceneUnderstandingModule(module_name, media_input_type)
     module.start_consuming()

@@ -418,7 +418,9 @@ def extract_frames_from_video(video_data):
     with open(video_path, 'wb') as video_file:
         video_file.write(video_bytes)
     video_frames = {}
-    seconds_to_skip = 1
+    # Amostragem temporal: 1 frame a cada FRAME_SECONDS_TO_SKIP segundos (default 1).
+    # Valores maiores aceleram vídeos longos com menor fidelidade temporal.
+    seconds_to_skip = max(1, int(os.getenv('FRAME_SECONDS_TO_SKIP', '1')))
     fvs = FileVideoStream(video_path, seconds_to_skip).start()
     second = 0
     while fvs.more():
