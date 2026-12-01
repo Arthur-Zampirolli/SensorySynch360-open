@@ -14,7 +14,7 @@ sys.path.append(parent_dir)
 
 from cubicObj_utils import *
 from BaseRecognitionModule import BaseRecognitionModule
-from yolo_backend import DarknetDetector  # GPU (PyTorch) se disponível, senão OpenCV DNN
+from yolo_backend import DarknetDetector, UltralyticsDetector, OIV7_TO_LEGACY_NAMES
 debug = True
 
 class AWSLocalizationModule(BaseRecognitionModule):
@@ -25,10 +25,21 @@ class AWSLocalizationModule(BaseRecognitionModule):
         #self.rek_client = boto3.client('rekognition', aws_access_key_id=AWS_KEY,
         #aws_secret_access_key=AWS_SECRET,
         #                   region_name='us-east-1')
-        # Loading models
-        ## OpenImages
-        self.classes = open('./awsLocalizationModule/yolo-openImages/openimages.names').read().strip().split('\n')
-        self.net = DarknetDetector('./awsLocalizationModule/yolo-openImages/yolov3-openimages.cfg', './awsLocalizationModule/yolo-openImages/yolov3-openimages.weights')
+        # Loading models (OpenImages, 601 classes)
+        # OBJECT_MODEL=yolov8 (padrão): YOLOv8x Open Images V7 (Ultralytics, imagem com GPU).
+        # OBJECT_MODEL=yolov3, ou ultralytics ausente (ex.: Lambda): YOLOv3 Darknet antigo.
+        self.v8 = None
+        if os.getenv('OBJECT_MODEL', 'yolov8').lower() == 'yolov8':
+            try:
+                self.v8 = UltralyticsDetector(
+                    os.getenv('OBJECT_WEIGHTS', '/models/yolov8x-oiv7.pt'),
+                    conf=float(os.getenv('OBJECT_CONF', '0.4')), iou=0.4,
+                    name_map=OIV7_TO_LEGACY_NAMES)
+            except ImportError:
+                print('ultralytics não instalado, usando YOLOv3', flush=True)
+        if self.v8 is None:
+            self.classes = open('./awsLocalizationModule/yolo-openImages/openimages.names').read().strip().split('\n')
+            self.net = DarknetDetector('./awsLocalizationModule/yolo-openImages/yolov3-openimages.cfg', './awsLocalizationModule/yolo-openImages/yolov3-openimages.weights')
 
     
     def pre_process(self, mediaList):
@@ -74,6 +85,13 @@ class AWSLocalizationModule(BaseRecognitionModule):
             
             # Define a function for classic YOLO processing
             def process_yolo():
+                if self.v8 is not None:
+                    for det in self.v8.detect(img):
+                        if debug:
+                            print("yolo found", det["class"], det["bbox"])
+                        if det["class"] not in ["Person", "Clothing"]:
+                            bboxList.append(det)
+                    return
                 outputs = self.net.forward(img)
                 boxes, confidences, classIDs = get_bbox_from_output(outputs, img)
                 indices = cv.dnn.NMSBoxes(boxes, confidences, 0.1, 0.4)

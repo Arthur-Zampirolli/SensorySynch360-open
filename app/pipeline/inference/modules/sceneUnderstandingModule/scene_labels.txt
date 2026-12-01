@@ -103,3 +103,185 @@ dog
 horse
 bird
 water
+
+# ---------------------------------------------------------------------------
+# Natureza / relaxamento multissensorial
+# Labels visuais (o modelo só vê a imagem) escolhidas para disparar os efeitos
+# disponíveis: Wind, Heat, Cold, Vibration, Aroma, Light.
+
+# Água (Wind/Cold, Vibration para quedas d'água e ondas, Aroma de maresia)
+stream
+pond
+waves
+coast
+cliff
+lagoon
+island
+coral reef
+hot spring
+fountain
+rainbow
+rapids
+tide pool
+
+# Vegetação (Aroma: flores, pinho, ervas, grama cortada)
+meadow
+wildflowers
+lavender field
+sunflower field
+rose
+cherry blossom
+pine forest
+bamboo forest
+rainforest
+palm tree
+moss
+fern
+autumn leaves
+fallen leaves
+orchard
+vineyard
+wheat field
+cactus
+mushroom
+herbs
+eucalyptus
+lily pad
+blooming tree
+hedge
+
+# Relevo / céu (Light, Wind)
+hill
+valley
+canyon
+rocks
+volcano
+savanna
+frozen lake
+frost
+blue sky
+overcast sky
+starry sky
+milky way
+moon
+aurora
+sunlight through trees
+golden hour
+thunderstorm
+hot air balloon
+
+# Calor / fogo aconchegante (Heat, Light, Aroma de fumaça/madeira)
+campfire
+fireplace
+candle
+sauna
+
+# Animais da natureza
+butterfly
+bee
+fish
+dolphin
+whale
+deer
+sheep
+cow
+duck
+swan
+frog
+seagull
+squirrel
+cat
+
+# Aromas ligados a comida/bebida
+tea
+lemon
+apple
+strawberry
+chocolate
+bread
+mint
+
+# Lugares de relaxamento
+hammock
+cabin
+lighthouse
+pier
+zen garden
+picnic
+camping
+tent
+spa
+yoga
+
+# ---------------------------------------------------------------------------
+# Praias (Wind/maresia, Heat do sol, Aroma de protetor solar/coco, Vibration de ondas e jet ski)
+beach umbrella
+sun lounger
+turquoise water
+bay
+harbor
+sand castle
+seashell
+starfish
+sea turtle
+crab
+coconut
+swimming pool
+resort
+surfing
+sailboat
+kayak
+snorkeling
+jet ski
+
+# Locais turísticos
+castle
+palace
+temple
+mosque
+pagoda
+pyramid
+ruins
+tower
+bridge
+skyline
+skyscraper
+town square
+cobblestone street
+old town
+monument
+statue
+museum
+hotel
+promenade
+canal
+cable car
+scenic viewpoint
+cruise ship
+amusement park
+ferris wheel
+aquarium
+carnival
+fireworks
+ice cream
+
+# ---------------------------------------------------------------------------
+# Montanhas (Cold e Wind de altitude, Aroma de pinho/terra, Heat de lava)
+# Labels muito próximas de "mountain"/"snow" (ex.: "snowy mountains", "mountain range")
+# ficaram de fora: ocupam as vagas do top-5 sem acrescentar informação. Também saíram
+# avalanche, geyser, chairlift e paragliding: apareciam em qualquer neve, fumaça ou lona.
+mountain peak
+above the clouds
+plateau
+terraced fields
+rock climbing
+hiking
+skiing
+mountain biking
+lava
+prayer flags
+eagle
+mountain goat
+llama
+bear
+wolf

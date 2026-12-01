@@ -233,3 +233,44 @@ class DarknetDetector:
         bh = (torch.exp(p[..., 3]) * anc[:, 1])[keep]
         out = torch.cat([torch.stack([cx, cy, bw, bh, obj[keep]], 1), cls[keep]], 1)
         return out.cpu().numpy()
+
+
+# Nomes que mudaram entre o openimages.names (YOLOv3) e o YOLOv8 Open Images V7.
+# Mantém os nomes antigos para não quebrar as associações label -> efeito salvas no editor.
+OIV7_TO_LEGACY_NAMES = {
+    'Bat (Animal)': 'Bat', 'Common sunflower': 'Sunflower', 'Dairy Product': 'Dairy',
+    'Drill (Tool)': 'Drill', 'Egg (Food)': 'Egg', 'French horn': 'Horn',
+    'Garden Asparagus': 'Asparagus', 'Jaguar (Animal)': 'Jaguar', 'Lavender (Plant)': 'Lavender',
+    'Nail (Construction)': 'Nail', 'Organ (Musical Instrument)': 'Organ',
+    'Personal flotation device': 'Lifejacket', 'Pitcher (Container)': 'Pitcher',
+    'Ratchet (Device)': 'Ratchet', 'Squash (Plant)': 'Squash', 'Volleyball (Ball)': 'Volleyball',
+}
+
+
+class UltralyticsDetector:
+    """YOLOv8 (Ultralytics). `detect(img)` devolve detecções já com NMS:
+    [{'class': str, 'confidence': float, 'bbox': (x, y, w, h)}] em pixels de `img`."""
+
+    def __init__(self, weights_path, conf=0.4, iou=0.4, name_map=None):
+        from ultralytics import YOLO  # import tardio: só existe na imagem com GPU
+        self.model = YOLO(weights_path)
+        self.conf, self.iou = conf, iou
+        device = os.getenv('YOLO_DEVICE', 'auto').lower()
+        if device == 'auto':
+            device = 'cuda' if torch is not None and torch.cuda.is_available() else 'cpu'
+        self.device = 0 if device == 'cuda' else 'cpu'
+        self.fp16 = device == 'cuda' and os.getenv('YOLO_FP16', '1') == '1'
+        name_map = name_map or {}
+        self.names = {i: name_map.get(n, n) for i, n in self.model.names.items()}
+        print(f'YOLO {os.path.basename(weights_path)} -> {device}' + (' fp16' if self.fp16 else ''), flush=True)
+
+    def detect(self, img):
+        h, w = img.shape[:2]
+        r = self.model.predict(img, imgsz=(h, w), conf=self.conf, iou=self.iou, device=self.device,
+                               quantize=16 if self.fp16 else None, verbose=False)[0]
+        out = []
+        for c, p, (x1, y1, x2, y2) in zip(r.boxes.cls.tolist(), r.boxes.conf.tolist(), r.boxes.xyxy.tolist()):
+            x1, y1 = int(x1), int(y1)
+            out.append({'class': self.names[int(c)], 'confidence': float(p),
+                        'bbox': (x1, y1, int(x2) - x1, int(y2) - y1)})
+        return out

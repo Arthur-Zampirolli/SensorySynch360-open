@@ -1,0 +1,3 @@
+# Só para a imagem de desenvolvimento com GPU (Dockerfile). A Lambda (Dockerfile.prod)
+# usa apenas requirements.txt e cai no YOLOv3 via OpenCV.
+ultralytics==8.4.224

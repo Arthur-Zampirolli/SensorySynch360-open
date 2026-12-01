@@ -8,5 +8,5 @@ RUN pip install --no-cache-dir torch==2.4.1 --index-url https://download.pytorch
 RUN pip install --no-cache-dir -r ${LAMBDA_TASK_ROOT}/sceneUnderstandingModule/requirements.txt
 # Baixa o modelo no build (Lambda tem filesystem read-only fora de /tmp)
 ENV HF_HOME=${LAMBDA_TASK_ROOT}/hf_cache SCENE_DEVICE=cpu
-RUN python -c "from transformers import CLIPModel, CLIPProcessor; m='openai/clip-vit-base-patch32'; CLIPModel.from_pretrained(m); CLIPProcessor.from_pretrained(m)"
+RUN python -c "from transformers import AutoModel, AutoProcessor; m='google/siglip2-base-patch16-224'; AutoModel.from_pretrained(m); AutoProcessor.from_pretrained(m)"
 CMD [ "sceneUnderstandingModule/lambda_function.handler" ]

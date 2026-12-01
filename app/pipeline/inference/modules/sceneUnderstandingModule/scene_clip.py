@@ -1,4 +1,12 @@
-"""Scene understanding local (substitui a Clarifai) usando CLIP zero-shot.
+"""Scene understanding local (substitui a Clarifai) com modelo imagem-texto zero-shot.
+
+Modelo padrão: SigLIP 2 (google/siglip2-base-patch16-224). Também aceita CLIP
+(ex.: SCENE_MODEL_ID=openai/clip-vit-base-patch32); a família é detectada pelo config.
+  - SigLIP: cada label recebe uma probabilidade independente (sigmoid), então labels
+    parecidas não competem entre si.
+  - CLIP: softmax entre todas as labels (comportamento antigo).
+Os embeddings de texto são calculados uma vez na CPU e o codificador de texto é
+descartado: na GPU fica só o codificador de imagem (~186MB fp16 no SigLIP 2 base).
 
 Independente do RabbitMQ para poder ser testado isoladamente:
 
@@ -10,11 +18,11 @@ Configuração (variáveis de ambiente / .env, todas opcionais):
     SCENE_MIN_FREE_VRAM_MB  VRAM livre mínima para usar a GPU no modo auto (default: 1500)
     SCENE_CUDA_OOM_FALLBACK true | false - migra para CPU se a GPU ficar sem memória (default: true)
     SCENE_CPU_THREADS       threads do torch em CPU (default: 8)
-    SCENE_MODEL_ID          modelo HuggingFace (default: openai/clip-vit-base-patch32)
+    SCENE_MODEL_ID          modelo HuggingFace (default: google/siglip2-base-patch16-224)
     SCENE_LABELS_FILE       arquivo de vocabulário (default: scene_labels.txt ao lado deste arquivo)
-    SCENE_PROMPT_TEMPLATE   template do prompt (default: "a 360 degree photo of {}.")
-    SCENE_THRESHOLD         probabilidade mínima (softmax) para retornar a label (default: 0.02)
-    SCENE_TOP_K             máximo de labels por frame (default: 10)
+    SCENE_PROMPT_TEMPLATE   template do prompt (default SigLIP: "this is a photo of {}."; CLIP: "a 360 degree photo of {}.")
+    SCENE_THRESHOLD         probabilidade mínima para retornar a label (default SigLIP: 0.001 (sigmoid); CLIP: 0.02 (softmax))
+    SCENE_TOP_K             máximo de labels por frame (default SigLIP: 5; CLIP: 10)
     SCENE_TILES             nº de recortes horizontais do equiretangular (default: 4; 1 = frame inteiro)
     SCENE_BATCH_SIZE        imagens (recortes) por forward (default: 16)
 """
@@ -26,9 +34,18 @@ import time
 import torch
 from PIL import Image
 from decouple import config
-from transformers import CLIPModel, CLIPProcessor
+from transformers import AutoConfig, AutoModel, AutoProcessor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_MODEL_ID = "google/siglip2-base-patch16-224"
+
+# Defaults por família. SigLIP calibrado em 21 frames de 7 vídeos 360 do editor:
+# as probabilidades do sigmoid variam muito entre cenas, então top-5 com piso baixo
+# acerta mais que um limiar alto.
+FAMILY_DEFAULTS = {
+    "siglip": {"template": "this is a photo of {}.", "threshold": 0.001, "top_k": 5},
+    "clip": {"template": "a 360 degree photo of {}.", "threshold": 0.02, "top_k": 10},
+}
 
 
 def _to_tensor(out):
@@ -55,29 +72,34 @@ def load_labels(path):
 
 class ClipSceneTagger:
     def __init__(self):
-        self.model_id = config("SCENE_MODEL_ID", default="openai/clip-vit-base-patch32")
-        self.threshold = config("SCENE_THRESHOLD", default=0.02, cast=float)
-        self.top_k = config("SCENE_TOP_K", default=10, cast=int)
+        self.model_id = config("SCENE_MODEL_ID", default=DEFAULT_MODEL_ID)
+        model_type = AutoConfig.from_pretrained(self.model_id).model_type
+        self.family = "siglip" if model_type.startswith("siglip") else "clip"
+        defaults = FAMILY_DEFAULTS[self.family]
+        self.threshold = config("SCENE_THRESHOLD", default=defaults["threshold"], cast=float)
+        self.top_k = config("SCENE_TOP_K", default=defaults["top_k"], cast=int)
         self.tiles = max(1, config("SCENE_TILES", default=4, cast=int))
         self.batch_size = max(1, config("SCENE_BATCH_SIZE", default=16, cast=int))
         self.min_free_vram_mb = config("SCENE_MIN_FREE_VRAM_MB", default=1500, cast=int)
         self.oom_fallback = config("SCENE_CUDA_OOM_FALLBACK", default=True, cast=bool)
-        self.prompt_template = config("SCENE_PROMPT_TEMPLATE", default="a 360 degree photo of {}.")
+        self.prompt_template = config("SCENE_PROMPT_TEMPLATE", default=defaults["template"])
         labels_file = config("SCENE_LABELS_FILE", default=os.path.join(HERE, "scene_labels.txt"))
         self.labels = load_labels(labels_file)
 
         torch.set_num_threads(config("SCENE_CPU_THREADS", default=8, cast=int))
 
         t0 = time.time()
-        self.processor = CLIPProcessor.from_pretrained(self.model_id)
-        self.model = CLIPModel.from_pretrained(self.model_id).eval()
+        self.processor = AutoProcessor.from_pretrained(self.model_id)
+        self.model = AutoModel.from_pretrained(self.model_id).eval()
         ip = self.processor.image_processor
-        crop = getattr(ip, "crop_size", None) or {}
-        self.input_size = int(crop.get("height", 224)) if isinstance(crop, dict) else 224
+        size = getattr(ip, "crop_size", None) if self.family == "clip" else getattr(ip, "size", None)
+        self.input_size = int(size.get("height", 224)) if isinstance(size, dict) else 224
 
+        self._encode_labels()
         self._move_to(self._select_device())
-        print(f"[scene] modelo {self.model_id} carregado em {time.time() - t0:.1f}s "
-              f"no device={self.device} dtype={self.dtype} labels={len(self.labels)} tiles={self.tiles}")
+        print(f"[scene] modelo {self.model_id} ({self.family}) carregado em {time.time() - t0:.1f}s "
+              f"no device={self.device} dtype={self.dtype} labels={len(self.labels)} tiles={self.tiles} "
+              f"top_k={self.top_k} threshold={self.threshold}")
         self._warmup()
 
     # ------------------------------------------------------------------ device
@@ -101,24 +123,40 @@ class ClipSceneTagger:
                 return "cpu"
         return "cuda"
 
+    def _encode_labels(self):
+        """Calcula os embeddings de texto uma única vez (CPU, fp32) e descarta o
+        codificador de texto, que só seria usado aqui."""
+        texts = [self.prompt_template.format(l) for l in self.labels]
+        if self.family == "siglip":
+            # SigLIP foi treinado com textos em minúsculas e padding fixo de 64 tokens
+            texts = [t.lower() for t in texts]
+            tok = self.processor.tokenizer(texts, padding="max_length", max_length=64,
+                                           truncation=True, return_tensors="pt")
+        else:
+            tok = self.processor.tokenizer(texts, padding=True, return_tensors="pt")
+        with torch.inference_mode():
+            feats = _to_tensor(self.model.get_text_features(**tok)).float()
+            self.text_features = feats / feats.norm(dim=-1, keepdim=True)
+            self.logit_scale = self.model.logit_scale.exp().float()
+            bias = getattr(self.model, "logit_bias", None)
+            self.logit_bias = bias.float() if bias is not None else None
+        self.model.text_model = None
+        if hasattr(self.model, "text_projection"):
+            self.model.text_projection = None
+
     def _move_to(self, device):
         self.device = device
         self.dtype = torch.float16 if device == "cuda" else torch.float32
         self.model = self.model.to(device=device, dtype=self.dtype)
-        texts = [self.prompt_template.format(l) for l in self.labels]
-        tok = self.processor.tokenizer(texts, padding=True, return_tensors="pt").to(device)
-        with torch.inference_mode():
-            feats = _to_tensor(self.model.get_text_features(**tok)).float()
-            # embeddings de texto são calculados uma única vez
-            self.text_features = feats / feats.norm(dim=-1, keepdim=True)
-            self.logit_scale = self.model.logit_scale.exp().float()
+        self.text_features = self.text_features.to(device)
+        self.logit_scale = self.logit_scale.to(device)
+        if self.logit_bias is not None:
+            self.logit_bias = self.logit_bias.to(device)
 
     def _fallback_to_cpu(self):
         print("[scene] CUDA sem memória, migrando o modelo para CPU")
-        self.model = self.model.to("cpu")
-        self.text_features = None
-        torch.cuda.empty_cache()
         self._move_to("cpu")
+        torch.cuda.empty_cache()
 
     def release_cache(self):
         if self.device == "cuda":
@@ -147,6 +185,8 @@ class ClipSceneTagger:
             feats = _to_tensor(self.model.get_image_features(pixel_values=pixel)).float()
             feats = feats / feats.norm(dim=-1, keepdim=True)
             logits = self.logit_scale * feats @ self.text_features.T
+            if self.family == "siglip":
+                return torch.sigmoid(logits + self.logit_bias).cpu()
             return logits.softmax(dim=-1).cpu()
 
     def tag_images(self, images):
