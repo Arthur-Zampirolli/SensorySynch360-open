@@ -17,7 +17,7 @@ RUN pip install -r requirements.txt
 
 COPY nginx.conf /etc/nginx/nginx.conf
 
-RUN chmod +x ./start.sh
+# start.sh chega via bind mount (./pipeline:/app) e roda com /bin/sh; não precisa de chmod no build
 
 #CMD ["./start.sh"]
 CMD ["/bin/sh", "./start.sh"]

@@ -1,0 +1,105 @@
+# Vocabulário candidato do sceneUnderstanding (CLIP zero-shot).
+# Uma label por linha; linhas vazias e iniciadas por "#" são ignoradas.
+# As labels retornadas são exatamente estes textos, então elas devem casar com o
+# que é digitado no editor ("label that matches") ao associar labels -> efeitos.
+# Para usar outro arquivo: SCENE_LABELS_FILE=/caminho/arquivo.txt
+
+# Ambientes / lugares
+outdoors
+indoors
+nature
+landscape
+beach
+sea
+ocean
+lake
+river
+waterfall
+underwater
+forest
+jungle
+tree
+grass
+field
+garden
+flower
+park
+mountain
+desert
+sand
+cave
+snow
+ice
+glacier
+winter
+city
+street
+road
+building
+architecture
+house
+room
+kitchen
+restaurant
+office
+church
+stadium
+concert
+market
+farm
+greenhouse
+space
+planet
+rocket
+airplane
+car
+boat
+ship
+train
+
+# Clima / luz / tempo
+sky
+cloud
+sunny
+sunset
+sunrise
+sun
+night
+dark
+light
+rain
+storm
+lightning
+wind
+fog
+smoke
+fire
+explosion
+heat
+cold
+summer
+autumn
+spring
+
+# Pessoas / eventos
+people
+crowd
+party
+festival
+sport
+battle
+war
+military
+
+# Objetos / aromas comuns
+food
+pizza
+cake
+fruit
+orange
+coffee
+animal
+dog
+horse
+bird
+water

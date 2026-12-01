@@ -25,13 +25,13 @@ class SunLocalizationModule(BaseRecognitionModule):
         total_frames = len(mediaList)
         outputLabels = {}
         # Process each frame
-        for second, frame in mediaList.items():
+        for frame_idx, (second, frame) in enumerate(mediaList.items()):
 
             second = int(second)
             outputLabels[second] = []
             print("starting second",second)
 
-            self.send_partial_result((second/total_frames)*100)
+            self.send_partial_result((frame_idx/total_frames)*100)
 
             frame_bytes = base64.b64decode(frame) #TODO Use Blob as input instead
             image_array = np.frombuffer(frame_bytes, dtype=np.uint8)

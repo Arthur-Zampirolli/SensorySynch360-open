@@ -14,6 +14,7 @@ sys.path.append(parent_dir)
 
 from cubicObj_utils import *
 from BaseRecognitionModule import BaseRecognitionModule
+from yolo_backend import DarknetDetector  # GPU (PyTorch) se disponível, senão OpenCV DNN
 debug = True
 
 class AWSLocalizationModule(BaseRecognitionModule):
@@ -27,8 +28,7 @@ class AWSLocalizationModule(BaseRecognitionModule):
         # Loading models
         ## OpenImages
         self.classes = open('./awsLocalizationModule/yolo-openImages/openimages.names').read().strip().split('\n')
-        self.net = cv.dnn.readNetFromDarknet('./awsLocalizationModule/yolo-openImages/yolov3-openimages.cfg', './awsLocalizationModule/yolo-openImages/yolov3-openimages.weights')
-        self.ln = self.net.getUnconnectedOutLayersNames()
+        self.net = DarknetDetector('./awsLocalizationModule/yolo-openImages/yolov3-openimages.cfg', './awsLocalizationModule/yolo-openImages/yolov3-openimages.weights')
 
     
     def pre_process(self, mediaList):
@@ -39,12 +39,12 @@ class AWSLocalizationModule(BaseRecognitionModule):
         outputLabels = {}
         # Process each frame
         print("starting aws recognition module")
-        for second, frame in mediaList.items():
+        for frame_idx, (second, frame) in enumerate(mediaList.items()):
             second = int(second)
             outputLabels[second] = []
             print("starting second",second)
 
-            self.send_partial_result((second/total_frames)*100)
+            self.send_partial_result((frame_idx/total_frames)*100)
 
             frame_bytes = base64.b64decode(frame) #TODO Use Blob as input instead
             image_array = np.frombuffer(frame_bytes, dtype=np.uint8)
@@ -68,15 +68,13 @@ class AWSLocalizationModule(BaseRecognitionModule):
             # Concatenate middle cubic faces horizontally into a strip image
             img = np.concatenate(all_faces, axis=1)
 
-            blob = cv.dnn.blobFromImage(img, 1/255.0, swapRB=True, crop=False)
             # DEBUG! 
             #if(debug):
             #    cv.imwrite('/windir/c/Users/rapha/Documents/GitHub/SensorySynch360/pipeline/img.jpg', img)
             
             # Define a function for classic YOLO processing
             def process_yolo():
-                self.net.setInput(blob)
-                outputs = self.net.forward(self.ln)
+                outputs = self.net.forward(img)
                 boxes, confidences, classIDs = get_bbox_from_output(outputs, img)
                 indices = cv.dnn.NMSBoxes(boxes, confidences, 0.1, 0.4)
                 
